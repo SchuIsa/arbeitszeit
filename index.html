@@ -224,8 +224,13 @@ select{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
       <div class="field" style="margin:0"><label>Stunden (h)</label><input type="number" id="ue-h" step="0.25" placeholder="z.B. 8.5"></div>
       <div class="field" style="margin:0"><label>Per Datum</label><input type="date" id="ue-dat"></div>
     </div>
-    <div class="field"><label>Kommentar</label><input type="text" id="ue-komm" placeholder="z.B. Übertrag Vorjahr"></div>
-    <button class="btn" onclick="saveUebertrag()">Überstunden speichern</button>
+    <div class="field"><label>Kommentar</label><input type="text" id="ue-komm" placeholder="z.B. Übertrag Vorjahr, Sondereinsatz..."></div>
+    <div class="btn-row" style="margin-bottom:14px">
+      <button class="btn btn-primary" onclick="saveUebertrag()">Speichern</button>
+      <button class="btn btn-danger" onclick="monatsabschluss()">Monatsabschluss</button>
+    </div>
+    <div class="card-title" style="margin-top:4px">Verlauf Überstunden-Einträge</div>
+    <div id="ue-list"><div class="empty" style="padding:12px">Noch keine Einträge</div></div>
   </div>
 
   <!-- ALLE EINTRÄGE -->
@@ -383,12 +388,14 @@ let entries = JSON.parse(localStorage.getItem('wt_e')||'[]');
 let fahrten = JSON.parse(localStorage.getItem('wt_f')||'[]');
 let cfg     = JSON.parse(localStorage.getItem('wt_c')||'{"name":"","h":8,"tage":5,"url":30,"uebertrag":0}');
 let stempel = JSON.parse(localStorage.getItem('wt_s')||'{"ein":null,"status":"aus"}');
+let ueEntries = JSON.parse(localStorage.getItem('wt_ue')||'[]');
 
 function persist(){
   localStorage.setItem('wt_e', JSON.stringify(entries));
   localStorage.setItem('wt_f', JSON.stringify(fahrten));
   localStorage.setItem('wt_c', JSON.stringify(cfg));
   localStorage.setItem('wt_s', JSON.stringify(stempel));
+  localStorage.setItem('wt_ue', JSON.stringify(ueEntries));
 }
 
 // ── UTILS ────────────────────────────────────────────────
@@ -398,7 +405,11 @@ function fmtTime(d){ return d.toTimeString().slice(0,8); }
 function calcH(von,bis,pause){ if(!von||!bis)return 0; const[vh,vm]=von.split(':').map(Number); const[bh,bm]=bis.split(':').map(Number); return Math.max(0,((bh*60+bm)-(vh*60+vm)-(pause||0))/60); }
 function toast(msg, ms=2200){ const t=document.getElementById('toast'); t.textContent=msg; t.classList.add('show'); setTimeout(()=>t.classList.remove('show'), ms); }
 function typBadge(t){ const cls={arbeit:'b-arbeit',urlaub:'b-urlaub',krank:'b-krank',feiertag:'b-feiertag'}; const lbl={arbeit:'Arbeit',urlaub:'Urlaub',krank:'Krank',feiertag:'Feiertag'}; return `<span class="badge ${cls[t]||'b-arbeit'}">${lbl[t]||t}</span>`; }
-function totalUe(){ return entries.reduce((s,e)=>{ if(e.typ==='arbeit') return s+e.h-(cfg.h||8); return s; },0)+(cfg.uebertrag||0); }
+function totalUe(){
+  const arbeit = entries.reduce((s,e)=>{ if(e.typ==='arbeit') return s+e.h-(cfg.h||8); return s; },0);
+  const ueExtra = (ueEntries||[]).reduce((s,e)=>s+e.h,0);
+  return arbeit + ueExtra;
+}
 
 // ── UHRZEIT ──────────────────────────────────────────────
 function updateClock(){
@@ -620,10 +631,50 @@ function saveEntry(){
 
 function saveUebertrag(){
   const h = parseFloat(document.getElementById('ue-h').value)||0;
-  cfg.uebertrag = (cfg.uebertrag||0)+h;
-  persist(); renderHome();
+  const datum = document.getElementById('ue-dat').value || today();
+  const komm = document.getElementById('ue-komm').value || 'Überstunden Nachtrag';
+  if(!h){ toast('Bitte Stunden eingeben'); return; }
+  ueEntries.push({id: Date.now(), datum, h, komm});
+  ueEntries.sort((a,b)=>a.datum.localeCompare(b.datum));
+  persist(); renderHome(); renderUeEntries();
   document.getElementById('ue-h').value='';
+  document.getElementById('ue-komm').value='';
   toast(h+' h Überstunden gespeichert ✓');
+}
+
+function delUeEntry(id){
+  ueEntries = ueEntries.filter(e=>e.id!==id);
+  persist(); renderHome(); renderUeEntries();
+  toast('Überstunden-Eintrag gelöscht');
+}
+
+function monatsabschluss(){
+  const now = new Date();
+  const monat = now.toLocaleDateString('de-DE',{month:'long',year:'numeric'});
+  const ue = totalUe();
+  if(!confirm('Überstunden-Konto auf 0 setzen?\n\nAktuell: '+ue.toFixed(2)+' h\nDiese werden als ausgezahlt markiert und der Verlauf bleibt erhalten.')) return;
+  // Save as negative entry to zero out
+  ueEntries.push({id: Date.now(), datum: today(), h: -ue, komm: 'Monatsabschluss – Auszahlung '+monat});
+  ueEntries.sort((a,b)=>a.datum.localeCompare(b.datum));
+  persist(); renderHome(); renderUeEntries();
+  toast('Monatsabschluss gespeichert – Konto auf 0 gesetzt ✓');
+}
+
+function renderUeEntries(){
+  const el = document.getElementById('ue-list');
+  if(!el) return;
+  if(!ueEntries.length){ el.innerHTML='<div class="empty" style="padding:12px">Noch keine Einträge</div>'; return; }
+  el.innerHTML = ueEntries.slice().reverse().map(e=>`
+    <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--border)">
+      <div>
+        <div style="font-size:13px">${e.komm}</div>
+        <div style="font-size:12px;color:var(--text2);margin-top:2px">${fmtDate(e.datum)}</div>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
+        <span style="font-family:var(--mono);font-size:14px;color:${e.h>=0?'var(--green)':'var(--red)'}">${e.h>=0?'+':''}${e.h.toFixed(2)} h</span>
+        <button onclick="delUeEntry(${e.id})" style="background:var(--bg3);border:1px solid var(--border2);border-radius:6px;padding:4px 8px;font-size:12px;color:var(--red);cursor:pointer">×</button>
+      </div>
+    </div>`).join('');
 }
 
 // ── MONATSÜBERSICHT ──────────────────────────────────────
@@ -863,7 +914,7 @@ function showTab(id){
   if(id==='monat'){ initMonat(); renderMonat(); }
   if(id==='fahrten'){ renderFahrten(); }
   if(id==='settings'){ loadConfig(); }
-  if(id==='erfassen'){ initFilterSelects(); renderEintraege(); }
+  if(id==='erfassen'){ initFilterSelects(); renderEintraege(); renderUeEntries(); }
 }
 
 // ── INIT ─────────────────────────────────────────────────
@@ -871,6 +922,7 @@ renderStempel();
 renderHome();
 initFilterSelects();
 renderEintraege();
+renderUeEntries();
 </script>
 </body>
 </html>
