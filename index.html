@@ -406,7 +406,14 @@ function calcH(von,bis,pause){ if(!von||!bis)return 0; const[vh,vm]=von.split(':
 function toast(msg, ms=2200){ const t=document.getElementById('toast'); t.textContent=msg; t.classList.add('show'); setTimeout(()=>t.classList.remove('show'), ms); }
 function typBadge(t){ const cls={arbeit:'b-arbeit',urlaub:'b-urlaub',krank:'b-krank',feiertag:'b-feiertag'}; const lbl={arbeit:'Arbeit',urlaub:'Urlaub',krank:'Krank',feiertag:'Feiertag'}; return `<span class="badge ${cls[t]||'b-arbeit'}">${lbl[t]||t}</span>`; }
 function totalUe(){
-  const arbeit = entries.reduce((s,e)=>{ if(e.typ==='arbeit') return s+e.h-(cfg.h||8); return s; },0);
+  // Nur echte Arbeitstage mit gestempelten Zeiten zählen
+  const arbeit = entries.reduce((s,e)=>{
+    if(e.typ==='arbeit' && e.von && e.bis && e.h>0){
+      return s + (e.h - (cfg.h||8));
+    }
+    return s;
+  },0);
+  // Manuelle Überstunden-Einträge (Nachträge + Monatsabschlüsse)
   const ueExtra = (ueEntries||[]).reduce((s,e)=>s+e.h,0);
   return arbeit + ueExtra;
 }
@@ -581,8 +588,8 @@ function renderHome(){
   ueEl.className = 'tile-val '+(ue>=0?'pos':'neg');
   document.getElementById('h-url').textContent = urlLeft+' Tage';
 
-  // Recent – neueste zuerst
-  const last = entries.slice().sort((a,b)=>b.datum.localeCompare(a.datum)).slice(0,8);
+  // Recent – neueste zuerst (neu sortiert bei jedem Aufruf)
+  const last = entries.concat().sort((a,b)=>b.datum.localeCompare(a.datum)).slice(0,8);
   const el = document.getElementById('h-recent');
   if(!last.length){ el.innerHTML='<div class="empty">Noch keine Einträge</div>'; return; }
   el.innerHTML = last.map(e=>{
@@ -808,7 +815,7 @@ function saveConfig(){
 }
 function clearAll(){
   if(confirm('Wirklich alle Daten löschen? Dieser Schritt kann nicht rückgängig gemacht werden.')){
-    entries=[]; fahrten=[]; stempel={ein:null,status:'aus'}; cfg={name:'',h:8,tage:5,url:30,uebertrag:0};
+    entries=[]; fahrten=[]; ueEntries=[]; stempel={ein:null,status:'aus'}; cfg={name:'',h:8,tage:5,url:30,uebertrag:0};
     persist(); renderHome(); renderStempel(); renderFahrten(); toast('Alle Daten gelöscht');
   }
 }
