@@ -329,7 +329,11 @@ select{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
       <button class="btn btn-sm btn-primary" onclick="backupExport()">Backup speichern</button>
       <button class="btn btn-sm" onclick="document.getElementById('backup-file').click()">Backup laden</button>
     </div>
-    <input type="file" id="backup-file" accept=".json,application/json" style="display:none" onchange="backupImport(event)">
+    <div class="btn-row" style="margin-top:8px">
+      <button class="btn btn-sm" onclick="backupCopy()">Backup kopieren</button>
+      <button class="btn btn-sm" onclick="backupPaste()">Aus Zwischenablage</button>
+    </div>
+    <input type="file" id="backup-file" style="display:none" onchange="backupImport(event)">
   </div>
 
   <div class="card">
@@ -938,28 +942,43 @@ function backupExport(){
   toast('Backup gespeichert ✓');
 }
 
+function backupApply(text){
+  const t = (text||'').trim();
+  if(t.startsWith('<')){ toast('Das ist eine HTML-Seite, kein Backup',3500); return; }
+  let d;
+  try{ d = JSON.parse(t); }catch(err){ toast('Inhalt ist kein gültiges Backup',3500); return; }
+  if(!d || !Array.isArray(d.entries)){ toast('Backup enthält keine Einträge',3500); return; }
+  const msg = 'Backup einlesen?\n\n'+d.entries.length+' Einträge, '+(d.fahrten||[]).length+' Fahrten, '+(d.ueEntries||[]).length+' Überstunden-Einträge.\n\nAchtung: Aktuelle Daten auf diesem Handy werden ersetzt.';
+  if(!confirm(msg)) return;
+  entries = d.entries;
+  fahrten = d.fahrten||[];
+  ueEntries = d.ueEntries||[];
+  if(d.cfg) cfg = d.cfg;
+  persist(); renderHome(); renderStempel(); renderFahrten(); renderEintraege(); renderUeEntries(); loadConfig();
+  toast('Backup eingelesen ✓');
+}
+
 function backupImport(ev){
   const file = ev.target.files[0];
   if(!file) return;
   const reader = new FileReader();
-  reader.onload = ()=>{
-    try{
-      const d = JSON.parse(reader.result);
-      if(!Array.isArray(d.entries)) throw new Error('Format');
-      const msg = 'Backup einlesen?\n\n'+d.entries.length+' Einträge, '+(d.fahrten||[]).length+' Fahrten, '+(d.ueEntries||[]).length+' Überstunden-Einträge.\n\nAchtung: Aktuelle Daten auf diesem Handy werden ersetzt.';
-      if(!confirm(msg)) return;
-      entries = d.entries;
-      fahrten = d.fahrten||[];
-      ueEntries = d.ueEntries||[];
-      if(d.cfg) cfg = d.cfg;
-      persist(); renderHome(); renderStempel(); renderFahrten(); renderEintraege(); renderUeEntries(); loadConfig();
-      toast('Backup eingelesen ✓');
-    }catch(err){
-      toast('Datei konnte nicht gelesen werden');
-    }
-    ev.target.value='';
-  };
+  reader.onload = ()=>{ backupApply(reader.result); ev.target.value=''; };
+  reader.onerror = ()=>{ toast('Datei konnte nicht geöffnet werden',3500); };
   reader.readAsText(file);
+}
+
+function backupCopy(){
+  const data = {version:1, exportiert:new Date().toISOString(), entries, fahrten, cfg, ueEntries};
+  const txt = JSON.stringify(data);
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(txt).then(()=>toast('Backup kopiert ✓ – jetzt z.B. per Nachricht an dich senden',3500)).catch(()=>toast('Kopieren nicht erlaubt',3000));
+  } else { toast('Kopieren wird nicht unterstützt',3000); }
+}
+
+function backupPaste(){
+  if(navigator.clipboard && navigator.clipboard.readText){
+    navigator.clipboard.readText().then(backupApply).catch(()=>toast('Zwischenablage nicht lesbar',3000));
+  } else { toast('Einfügen wird nicht unterstützt',3000); }
 }
 
 // ── TABS ─────────────────────────────────────────────────
